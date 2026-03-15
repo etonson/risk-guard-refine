@@ -12,8 +12,7 @@ export const ThemedTitle: React.FC<RefineLayoutThemedTitleProps> = ({
     icon: iconFromProps,
     text: textFromProps,
 }) => {
-    const Link = useLink();
-
+    useLink();
     const icon = iconFromProps ?? (
         <SvgIcon>
             <path d="M12 2L2 22h20L12 2zm0 3.5L18.5 20H5.5L12 5.5z" />

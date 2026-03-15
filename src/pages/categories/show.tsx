@@ -1,7 +1,6 @@
 import { Stack, Typography } from "@mui/material";
 import { useShow } from "@refinedev/core";
 import {
-    NumberField,
     Show,
     TextFieldComponent as TextField,
 } from "@refinedev/mui";

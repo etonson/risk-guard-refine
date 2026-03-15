@@ -19,7 +19,7 @@ export const authProvider: AuthProvider = {
                 try {
                     const data = JSON.parse(text);
                     errorMsg = data.message || errorMsg;
-                } catch {}
+                } catch { /* ignore JSON parse error, use default message */ }
                 return {
                     success: false,
                     error: { name: "LoginError", message: errorMsg },
@@ -28,7 +28,7 @@ export const authProvider: AuthProvider = {
 
             // 成功後前端無需手動讀 Set-Cookie，瀏覽器會自動帶 cookie
             return { success: true, redirectTo: "/" };
-        } catch (e) {
+        } catch {
             return { success: false, error: { name: "LoginError", message: "Something went wrong" } };
         }
     },
@@ -42,24 +42,49 @@ export const authProvider: AuthProvider = {
                 credentials: "include",
             });
             console.log("[auth] logout response status", response.status);
-        } catch (e) {
-            console.error("[auth] logout exception", e);
+        } catch (error) {
+            console.error("[auth] logout exception", error);
         }
         return { success: true, redirectTo: "/login" };
     },
 
     // 驗證是否登入
     check: async () => {
+        const NOT_AUTH = { authenticated: false, redirectTo: "/login", logout: true } as const;
+
+        /** 解析 /auth/me response，確認是真實已登入的 user（有 id 或 email）
+         *  防止後端把 /auth/me 設為 public endpoint 時對匿名用戶也回 200 */
+        const parseAuthenticatedUser = async (res: Response): Promise<boolean> => {
+            if (!res.ok) return false;
+            try {
+                const text = await res.text();
+                const user = JSON.parse(text);
+                const valid = !!(user && (user.id != null || user.email));
+                console.log("[auth] /auth/me body valid:", valid, user);
+                return valid;
+            } catch {
+                console.warn("[auth] /auth/me body parse failed → treat as unauthenticated");
+                return false;
+            }
+        };
+
         try {
             console.log("[auth] check /auth/me");
             const response = await fetch(`${API_URL}/auth/me`, {
                 method: "GET",
                 credentials: "include",
+                cache: "no-store",
             });
 
+            // 200 但需驗證 body 確實有真實 user，避免後端對匿名用戶也回 200
             if (response.ok) {
-                console.log("[auth] /auth/me ok");
-                return { authenticated: true };
+                const valid = await parseAuthenticatedUser(response);
+                if (valid) {
+                    console.log("[auth] /auth/me ok, authenticated");
+                    return { authenticated: true };
+                }
+                console.warn("[auth] /auth/me returned 200 but no valid user → unauthenticated");
+                return NOT_AUTH;
             }
 
             if (response.status === 401) {
@@ -68,6 +93,7 @@ export const authProvider: AuthProvider = {
                 const refreshResp = await fetch(`${API_URL}/auth/refresh`, {
                     method: "POST",
                     credentials: "include",
+                    cache: "no-store",
                 });
 
                 console.log("[auth] /auth/refresh status", refreshResp.status);
@@ -77,17 +103,19 @@ export const authProvider: AuthProvider = {
                     const retryMe = await fetch(`${API_URL}/auth/me`, {
                         method: "GET",
                         credentials: "include",
+                        cache: "no-store",
                     });
-                    return { authenticated: retryMe.ok };
+                    const valid = await parseAuthenticatedUser(retryMe);
+                    return valid ? { authenticated: true } : NOT_AUTH;
                 }
 
-                return { authenticated: false, redirectTo: "/login" };
+                return NOT_AUTH;
             }
 
-            return { authenticated: false, redirectTo: "/login" };
-        } catch (e) {
-            console.error("[auth] check exception", e);
-            return { authenticated: false, redirectTo: "/login" };
+            return NOT_AUTH;
+        } catch (error) {
+            console.error("[auth] check exception", error);
+            return NOT_AUTH;
         }
     },
 
@@ -121,12 +149,12 @@ export const authProvider: AuthProvider = {
                     email: user.email,
                     avatar: user.avatar || "https://i.pravatar.cc/300",
                 };
-            } catch (e) {
-                console.error("[auth] getIdentity JSON parse error", e);
+            } catch (error) {
+                console.error("[auth] getIdentity JSON parse error", error);
                 return null;
             }
-        } catch (e) {
-            console.error("[auth] getIdentity exception", e);
+        } catch (error) {
+            console.error("[auth] getIdentity exception", error);
             return null;
         }
     },
